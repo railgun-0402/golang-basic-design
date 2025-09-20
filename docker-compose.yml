@@ -1,0 +1,17 @@
+version: '3.8'
+services:
+
+  gosv:
+    build:
+      context: .
+      target: dev
+    ports:
+      - 8080:8080
+
+  prom:
+    image: prom/prometheus
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - 9090:9090
+    command: "--config.file=/etc/prometheus/prometheus.yml"
