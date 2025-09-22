@@ -50,6 +50,7 @@ func Handler(ctx context.Context, e events.APIGatewayProxyRequest) (events.APIGa
 		log.Printf("[aws_config_err] %v", err)
 		return events.APIGatewayProxyResponse{StatusCode: 500, Body: `{"error":"config"}`}, nil
 	}
+	cfg.RetryMaxAttempts = 3
 	client := brt.NewFromConfig(cfg)
 
 	// Message
@@ -75,6 +76,11 @@ func Handler(ctx context.Context, e events.APIGatewayProxyRequest) (events.APIGa
 		// 追加パラメータ（maxTokens等）はモデル固有の "additionalModelRequestFields" に渡せる
 		ModelId:  aws.String(modelID), // 例: anthropic.claude-3-5-sonnet-20240620-v1:0
 		Messages: msgs,
+		InferenceConfig: &types.InferenceConfiguration{
+			MaxTokens:   aws.Int32(1024),
+			Temperature: aws.Float32(0.7),
+			TopP:        aws.Float32(0.9),
+		},
 	})
 	if err != nil {
 		// smithy 経由で詳細を出す
