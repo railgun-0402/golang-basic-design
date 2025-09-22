@@ -1,0 +1,28 @@
+# template.yaml
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  ChatFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: bootstrap
+      Runtime: provided.al2
+      Architectures:
+        - arm64
+      Timeout: 15
+      Environment:
+        Variables:
+          MODEL_ID: "anthropic.claude-3-5-sonnet-20241022-v2:0"
+      Policies:
+        Statement:
+          - Effect: Allow
+            Action:
+              - bedrock:InvokeModel
+              - bedrock:InvokeModelWithResponseStream   # ストリーミングするなら
+            Resource: "*"
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            Path: /chat
+            Method: post

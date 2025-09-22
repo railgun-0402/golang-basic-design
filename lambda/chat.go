@@ -1,13 +1,17 @@
-package lambda
+package chat
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/aws/aws-lambda-go/events"
+	"github.com/aws/aws-lambda-go/lambdacontext"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	brt "github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
+	"github.com/aws/smithy-go"
+	"log"
 	"os"
 )
 
@@ -28,7 +32,12 @@ type Resp struct {
 	Answer string `json:"answer"`
 }
 
-func handler(ctx context.Context, e events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+func Handler(ctx context.Context, e events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	// ---- 0) 入口ログ
+	lc, _ := lambdacontext.FromContext(ctx)
+	log.Printf("[req] requestId=%s isBase64=%v path=%s", lc.AwsRequestID, e.IsBase64Encoded, e.Path)
+	log.Printf("[req] rawBody=%s", e.Body)
+
 	var req Req
 	_ = json.Unmarshal([]byte(e.Body), &req)
 	if req.Message == "" {
@@ -38,8 +47,10 @@ func handler(ctx context.Context, e events.APIGatewayProxyRequest) (events.APIGa
 	// SDK Client
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
+		log.Printf("[aws_config_err] %v", err)
 		return events.APIGatewayProxyResponse{StatusCode: 500, Body: `{"error":"config"}`}, nil
 	}
+	cfg.RetryMaxAttempts = 3
 	client := brt.NewFromConfig(cfg)
 
 	// Message
@@ -57,13 +68,31 @@ func handler(ctx context.Context, e events.APIGatewayProxyRequest) (events.APIGa
 		Content: []types.ContentBlock{content},
 	})
 
+	modelID := os.Getenv("MODEL_ID")
+	log.Printf("[call] Converse modelId=%s messages=%d", modelID, len(msgs))
+
 	// Message Exe
 	out, err := client.Converse(ctx, &brt.ConverseInput{
 		// 追加パラメータ（maxTokens等）はモデル固有の "additionalModelRequestFields" に渡せる
-		ModelId:  aws.String(os.Getenv("MODEL_ID")), // 例: anthropic.claude-3-5-sonnet-20240620-v1:0
+		ModelId:  aws.String(modelID), // 例: anthropic.claude-3-5-sonnet-20240620-v1:0
 		Messages: msgs,
+		InferenceConfig: &types.InferenceConfiguration{
+			MaxTokens:   aws.Int32(1024),
+			Temperature: aws.Float32(0.7),
+			TopP:        aws.Float32(0.9),
+		},
 	})
 	if err != nil {
+		// smithy 経由で詳細を出す
+		var apiErr smithy.APIError
+		if errors.As(err, &apiErr) {
+			log.Printf("[bedrock_api_err] code=%s msg=%s", apiErr.ErrorCode(), apiErr.ErrorMessage())
+		}
+		var opErr *smithy.OperationError
+		if errors.As(err, &opErr) {
+			log.Printf("[bedrock_op_err] service=%s op=%s err=%v", opErr.Service(), opErr.Operation(), opErr.Unwrap())
+		}
+		log.Printf("[bedrock_err] %v", err)
 		return events.APIGatewayProxyResponse{StatusCode: 500, Body: `{"error":"bedrock"}`}, nil
 	}
 
